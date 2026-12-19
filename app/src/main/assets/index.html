@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Keyboard Synth</title>
+<meta name="claude:search" content="A synthesizer that plays sounds from a USB MIDI keyboard connected to a tablet or computer. Choose from 20 worship sounds: pianos, pads, choir, strings, organ and bells, with reverb and chorus, or play the on-screen keys. Works like a simple software instrument or VST replacement in Chrome.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--bg:#efe9dd;--panel:#fbf8f2;--ink:#22201c;--mute:#6f6a60;--line:#cfc6b4;--accent:#1f5f5b;--accent-ink:#fff;--white:#fffdf8;--black:#26241f;--hit:#e0a32e;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#17181a;--panel:#212326;--ink:#ecebe6;--mute:#9a988f;--line:#383b3f;--accent:#58b8ae;--accent-ink:#0f1a19;--white:#d9d6cc;--black:#0e0f10;--hit:#e0a32e}}
+:root[data-theme="dark"]{--bg:#17181a;--panel:#212326;--ink:#ecebe6;--mute:#9a988f;--line:#383b3f;--accent:#58b8ae;--accent-ink:#0f1a19;--white:#d9d6cc;--black:#0e0f10;--hit:#e0a32e}
+*{box-sizing:border-box}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Trebuchet MS","Segoe UI",system-ui,sans-serif;min-height:100vh}
+main{max-width:980px;margin:0 auto;padding:20px 16px 32px}
+h1{font:700 26px/1.2 Georgia,"Times New Roman",serif;margin:0 0 4px}
+p{margin:0;color:var(--mute)}
+.status{display:flex;align-items:center;gap:10px;margin:16px 0;padding:12px 14px;background:var(--panel);border:1px solid var(--line);border-radius:10px}
+.dot{width:12px;height:12px;border-radius:50%;background:var(--line);flex:none}
+.dot.on{background:#2fa36b}
+.dot.err{background:#c9483b}
+button{font:inherit;cursor:pointer;border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:8px;padding:10px 16px;min-height:44px}
+button:focus-visible,input:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+button.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent);font-weight:700}
+#start{margin-left:auto}
+.patches{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 16px}
+.patches button{padding:6px 12px;min-height:40px;font-size:14px}
+.patches button[aria-pressed="true"]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.knobs{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin-bottom:18px}
+label{display:block;font-size:14px;color:var(--mute)}
+input[type=range]{width:100%;accent-color:var(--accent)}
+.note{font:700 28px Georgia,serif;min-width:5ch;text-align:right;margin-left:auto}
+.kb{position:relative;height:200px;user-select:none;touch-action:none;background:var(--line);padding:3px;border-radius:10px}
+.keys{position:relative;height:100%;display:flex}
+.w{flex:1;background:var(--white);border:1px solid var(--line);border-radius:0 0 6px 6px;margin:0 1px}
+.b{position:absolute;top:0;width:3.9%;height:62%;background:var(--black);border-radius:0 0 5px 5px;z-index:2}
+.w.on,.b.on{background:var(--hit)}
+.hint{margin-top:14px;font-size:14px}
+</style>
+</head>
+<body>
+<main>
+<h1>Keyboard Synth</h1>
+<p>Plug your keyboard into the tablet's USB-C port, tap Start, then play.</p>
+
+<div class="status" role="status" aria-live="polite">
+<span class="dot" id="dot"></span>
+<span id="msg">Not started</span>
+<button class="primary" id="start">Start</button>
+</div>
+
+<div class="patches" id="patches" role="group" aria-label="Sound"></div>
+
+<div class="knobs">
+<label>Volume<input type="range" id="vol" min="0" max="1" step="0.01" value="0.7"></label>
+<label>Reverb<input type="range" id="rev" min="0" max="1" step="0.01" value="0.25"></label>
+<label>Chorus<input type="range" id="cho" min="0" max="1" step="0.01" value="0.2"></label>
+<label>Octave shift<input type="range" id="oct" min="-2" max="2" step="1" value="0"></label>
+<div class="note" id="note" aria-hidden="true">–</div>
+</div>
+
+<div class="kb"><div class="keys" id="keys"></div></div>
+<p class="hint">Sustain pedal, velocity and your keyboard's full range all work. The on-screen keys are a backup.</p>
+</main>
+
+<script>
+(function(){
+var NAMES=["C","C#","D","D#","E","F","F#","G","G#","A","A#","B"];
+var PATCHES={
+ "Worship Grand":{o:[["triangle",0,1],["sine",1200,.35],["sine",2400,.1],["sine",-1200,.25]],a:.005,d:2.4,s:.05,r:.9,f:4500,rv:.55,ch:.2},
+ "Warm Felt Piano":{o:[["sine",0,1],["triangle",1200,.2],["sine",-1200,.3]],a:.012,d:2,s:.03,r:.7,f:2200,rv:.4,ch:.15},
+ "Bright Piano":{o:[["triangle",0,1],["sawtooth",1200,.12],["sine",2400,.2]],a:.003,d:1.5,s:0,r:.5,f:8000,rv:.35,ch:.1},
+ "Ambient Piano":{o:[["triangle",0,1],["sine",1200,.4],["sine",1900,.15],["sine",-1200,.3]],a:.01,d:4,s:.12,r:2,f:4000,rv:.8,ch:.35},
+ "Soft E-Piano":{o:[["sine",0,1],["sine",1200,.3],["triangle",3600,.05]],a:.006,d:1.4,s:.2,r:.6,f:5000,rv:.45,ch:.5},
+ "Warm Pad":{o:[["sawtooth",-9,.5],["sawtooth",9,.5],["sine",-1200,.6]],a:1.1,d:.8,s:.85,r:2.2,f:1400,rv:.7,ch:.5},
+ "Shimmer Pad":{o:[["sine",0,.8],["sine",1200,.5],["sine",1900,.3],["sawtooth",5,.25],["sine",2400,.3]],a:1.4,d:1,s:.8,r:2.8,f:6000,rv:.9,ch:.55},
+ "Glass Pad":{o:[["triangle",-6,.6],["triangle",6,.6],["sine",2400,.4],["sine",3100,.15]],a:.9,d:.8,s:.75,r:2,f:7000,rv:.8,ch:.4},
+ "Choir Ahh":{o:[["sawtooth",-10,.4],["sawtooth",10,.4],["sawtooth",1200,.15],["triangle",-1200,.3]],a:.7,d:.6,s:.8,r:1.4,f:1200,rv:.7,ch:.45},
+ "Angel Pad":{o:[["sine",0,.8],["sine",700,.35],["sine",1200,.5],["sine",1900,.3],["triangle",-7,.3]],a:1.6,d:1,s:.85,r:3,f:5000,rv:.95,ch:.6},
+ "Atmosphere":{o:[["sawtooth",-12,.4],["sawtooth",12,.4],["square",-1200,.3],["sine",700,.2]],a:2,d:1.2,s:.8,r:3.2,f:900,rv:.9,ch:.6},
+ "Soft Strings":{o:[["sawtooth",-8,.5],["sawtooth",8,.5]],a:.5,d:.4,s:.85,r:1,f:2000,rv:.6,ch:.45},
+ "Cinematic Strings":{o:[["sawtooth",-14,.4],["sawtooth",0,.3],["sawtooth",14,.4],["sawtooth",-1200,.3]],a:.9,d:.6,s:.9,r:1.6,f:2600,rv:.8,ch:.5},
+ "Church Organ":{o:[["sine",0,1],["sine",1200,.7],["sine",-1200,.6],["sine",1900,.35],["square",2400,.1]],a:.04,d:.05,s:1,r:.25,f:6000,rv:.85,ch:.25},
+ "Drawbar Organ":{o:[["sine",0,1],["sine",1200,.8],["sine",1900,.4],["sine",2400,.5]],a:.01,d:.04,s:1,r:.1,f:7000,rv:.4,ch:.55},
+ "Music Box":{o:[["sine",0,1],["sine",2400,.35],["sine",3600,.12]],a:.003,d:1.4,s:0,r:1.2,f:9000,rv:.7,ch:.3},
+ "Vibraphone":{o:[["sine",0,1],["sine",2786,.15],["sine",-1200,.2]],a:.004,d:2.2,s:.05,r:1.2,f:7000,rv:.6,ch:.55},
+ "Harp":{o:[["triangle",0,1],["sine",1200,.3]],a:.003,d:2.2,s:0,r:1.4,f:5500,rv:.65,ch:.25},
+ "Flute":{o:[["sine",0,1],["triangle",1200,.18]],a:.12,d:.2,s:.85,r:.35,f:4500,rv:.6,ch:.2},
+ "Soft Lead":{o:[["sawtooth",-6,.4],["triangle",6,.6],["sine",-1200,.2]],a:.04,d:.3,s:.75,r:.5,f:2800,rv:.6,ch:.4}
+};
+var cur="Worship Grand",ctx,master,dry,wet,cho,comp,voices={},held={},sus=false,shift=0,started=false;
+var $=function(id){return document.getElementById(id)};
+
+function setStatus(t,k){$("msg").textContent=t;$("dot").className="dot "+(k||"")}
+
+function impulse(){var sr=ctx.sampleRate,n=Math.floor(sr*3.8),pre=Math.floor(sr*.025),buf=ctx.createBuffer(2,n,sr);
+ for(var c=0;c<2;c++){var d=buf.getChannelData(c),y=0;
+  for(var i=pre;i<n;i++){var t=(i-pre)/(n-pre),k=.75-.65*t;
+   y+=((Math.random()*2-1)-y)*k;d[i]=y*Math.pow(1-t,2.4)*1.6}}
+ return buf}
+
+function initAudio(){
+ ctx=new (window.AudioContext||window.webkitAudioContext)({latencyHint:"interactive"});
+ master=ctx.createGain();dry=ctx.createGain();wet=ctx.createGain();cho=ctx.createGain();
+ var conv=ctx.createConvolver(),cin=ctx.createGain();conv.buffer=impulse();
+ comp=ctx.createDynamicsCompressor();
+ master.connect(dry);master.connect(conv);conv.connect(wet);master.connect(cin);
+ [[.022,.004,.6,-.7],[.029,.005,.43,.7],[.035,.004,.31,0]].forEach(function(c){
+  var dl=ctx.createDelay(.1),l=ctx.createOscillator(),lg=ctx.createGain(),pn=ctx.createStereoPanner();
+  dl.delayTime.value=c[0];l.frequency.value=c[2];lg.gain.value=c[1];l.connect(lg);lg.connect(dl.delayTime);l.start();
+  pn.pan.value=c[3];cin.connect(dl);dl.connect(pn);pn.connect(cho)});
+ cho.connect(comp);cho.connect(conv);
+ dry.connect(comp);wet.connect(comp);comp.connect(ctx.destination);
+ applyKnobs();
+}
+function applyKnobs(){if(!ctx)return;
+ master.gain.value=Math.pow(+$("vol").value,2)*0.6;
+ wet.gain.value=+$("rev").value*1.1;cho.gain.value=+$("cho").value*.9;shift=+$("oct").value}
+function patchDefaults(){var p=PATCHES[cur];$("rev").value=p.rv;$("cho").value=p.ch;applyKnobs()}
+
+function noteOn(n,vel){
+ if(!ctx)return;n=n+shift*12;if(n<0||n>127)return;
+ if(voices[n])release(n,true);
+ var p=PATCHES[cur],t=ctx.currentTime,f=440*Math.pow(2,(n-69)/12),v=Math.pow(vel/127,1.3);
+ var g=ctx.createGain(),lp=ctx.createBiquadFilter(),oscs=[];
+ lp.type="lowpass";lp.frequency.value=Math.min(p.f*(0.4+v),f*8+400,18000);
+ g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(v,t+p.a);
+ g.gain.setTargetAtTime(v*p.s,t+p.a,p.d/3);
+ p.o.forEach(function(o){var os=ctx.createOscillator(),og=ctx.createGain();
+  os.type=o[0];os.frequency.value=f;os.detune.value=o[1];og.gain.value=o[2]/p.o.length*1.6;
+  os.connect(og);og.connect(lp);os.start(t);oscs.push(os)});
+ lp.connect(g);g.connect(master);
+ voices[n]={g:g,oscs:oscs,p:p};held[n]=true;
+ $("note").textContent=NAMES[n%12]+(Math.floor(n/12)-1);mark(n-shift*12,true);
+}
+function release(n,quick){
+ var vc=voices[n];if(!vc)return;var t=ctx.currentTime,r=quick?.03:vc.p.r;
+ vc.g.gain.cancelScheduledValues(t);vc.g.gain.setValueAtTime(vc.g.gain.value,t);
+ vc.g.gain.setTargetAtTime(0,t,r/3);
+ vc.oscs.forEach(function(o){o.stop(t+r+.3)});delete voices[n];
+}
+function noteOff(n){var m=n+shift*12;delete held[m];mark(n,false);if(!sus)release(m)}
+function pedal(on){sus=on;if(!on)Object.keys(voices).forEach(function(k){if(!held[k])release(+k)})}
+
+/* on-screen keys, C3 to B5 */
+var START=48,COUNT=36,keysEl=$("keys"),keyEls={};
+(function(){var whites=0;for(var i=0;i<COUNT;i++)if(![1,3,6,8,10].includes((START+i)%12))whites++;
+ var w=0;for(var i=0;i<COUNT;i++){var n=START+i,black=[1,3,6,8,10].includes(n%12),el=document.createElement("div");
+  el.dataset.n=n;
+  if(black){el.className="b";el.style.left="calc("+(w/whites*100)+"% - 1.95%)";$("keys").appendChild(el)}
+  else{el.className="w";keysEl.appendChild(el);w++}
+  keyEls[n]=el}})();
+function mark(n,on){var e=keyEls[n];if(e)e.classList.toggle("on",on)}
+var down={};
+keysEl.addEventListener("pointerdown",function(e){var t=e.target.closest("[data-n]");if(!t)return;
+ ensureAudio();var n=+t.dataset.n;down[e.pointerId]=n;noteOn(n,100);e.preventDefault()});
+["pointerup","pointercancel","pointerleave"].forEach(function(ev){keysEl.addEventListener(ev,function(e){
+ var n=down[e.pointerId];if(n!=null){noteOff(n);delete down[e.pointerId]}})});
+
+/* patches */
+var pb=$("patches");
+Object.keys(PATCHES).forEach(function(k){var b=document.createElement("button");b.textContent=k;
+ b.setAttribute("aria-pressed",k===cur);b.onclick=function(){cur=k;patchDefaults();
+  [].forEach.call(pb.children,function(c){c.setAttribute("aria-pressed",c===b)})};pb.appendChild(b)});
+patchDefaults();
+["vol","rev","cho","oct"].forEach(function(id){$(id).addEventListener("input",applyKnobs)});
+
+/* MIDI */
+function onMsg(e){var s=e.data[0],c=s&0xf0,a=e.data[1],b=e.data[2];
+ if(c===0x90&&b>0)noteOn(a,b);
+ else if(c===0x80||c===0x90)noteOff(a);
+ else if(c===0xb0&&a===64)pedal(b>=64);
+ else if(c===0xb0&&(a===123||a===120)){Object.keys(voices).forEach(function(k){release(+k)});held={}}}
+function listInputs(acc){
+ var names=[];acc.inputs.forEach(function(i){i.onmidimessage=onMsg;names.push(i.name||"MIDI device")});
+ if(names.length)setStatus("Connected: "+names.join(", "),"on");
+ else setStatus("Audio ready. No keyboard found. Plug it in with a USB-C adapter and power it on.","err")}
+function ensureAudio(){if(!ctx)initAudio();if(ctx.state!=="running")ctx.resume()}
+
+window.__midi=function(a,b,c){ensureAudio();onMsg({data:[a,b,c]})};
+window.__devices=function(n){if(n.length)setStatus("Connected: "+n.join(", "),"on");else setStatus("No keyboard found. Plug it in with a USB-C adapter and switch it on.","err")};
+$("start").onclick=function(){
+ if(window.Android){ensureAudio();$("start").textContent="Rescan";Android.scan();return}
+ ensureAudio();
+ if(!navigator.requestMIDIAccess){setStatus("This browser has no MIDI support. Open this page in Chrome.","err");return}
+ navigator.requestMIDIAccess().then(function(acc){
+  started=true;$("start").textContent="Rescan";listInputs(acc);
+  acc.onstatechange=function(){listInputs(acc)};
+ }).catch(function(){setStatus("MIDI access was blocked. Allow it in the browser prompt, or open the page directly in Chrome.","err")})};
+if(window.Android){$("start").textContent="Scan for keyboard";Android.scan()}
+})();
+</script>
+</body>
+</html>
